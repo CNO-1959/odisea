@@ -1,5 +1,6 @@
 // Tiny IndexedDB key/value store: folder handle, Dropbox sign-in, and the offline copy of trips.
 
+// The app's first name. Changing it would make browsers forget their folder and unsaved changes.
 const DB_NAME = 'trip-planner';
 
 function withStore(mode, fn) {

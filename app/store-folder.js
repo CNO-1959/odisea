@@ -7,6 +7,7 @@
 //   write(path, data, { rev })  → { rev }. rev: string = only over that version,
 //                                 null = only as a new file, undefined = always
 //   trash(path, name)           → move a file or folder to .trash/name
+//   kind, label, remote         → remote: files are kept in the browser too, for use without a connection
 
 import { AuthError, ConflictError } from './errors.js';
 

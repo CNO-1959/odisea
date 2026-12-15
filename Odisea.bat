@@ -1,7 +1,7 @@
 @echo off
-rem Double-click to start the trip planner and open it in the browser.
+rem Double-click to start Odisea and open it in the browser.
 rem Keep the window open while you use the app; close it to stop.
-title Trip planner
+title Odisea
 cd /d "%~dp0"
 where python >nul 2>nul
 if errorlevel 1 (

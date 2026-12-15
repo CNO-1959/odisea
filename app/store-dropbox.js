@@ -61,7 +61,7 @@ export class DropboxStore {
   #refreshing = null;
 
   constructor({ appKey, refreshToken, fetchFn = (...a) => fetch(...a) }) {
-    Object.assign(this, { appKey, refreshToken, fetchFn, kind: 'dropbox', label: 'Dropbox' });
+    Object.assign(this, { appKey, refreshToken, fetchFn, kind: 'dropbox', remote: true, label: 'Dropbox' });
   }
 
   async #accessToken() {

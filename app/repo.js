@@ -230,20 +230,20 @@ export class TripRepo extends EventTarget {
     const id = newId();
     const path = attachmentPath(id, file.name);
     await this.store.write(`trips/${dir}/${path}`, file, { rev: null });
-    if (this.store.kind === 'dropbox') await kvSet(this.#fileKey(dir, path), file).catch(() => {});
+    if (this.store.remote) await kvSet(this.#fileKey(dir, path), file).catch(() => {});
     const record = { id, ownerType, ownerId, fileName: safeFileName(file.name), mimeType: file.type, size: file.size, path };
     await this.edit(dir, (t) => { t.attachments.push(record); });
     return record;
   }
 
-  /** The attachment as a Blob. Files opened from Dropbox stay available offline. */
+  /** The attachment as a Blob. Files opened from a remote storage stay available offline. */
   async readAttachment(dir, attachment) {
     const key = this.#fileKey(dir, attachment.path);
-    const cached = this.store.kind === 'dropbox' ? await kvGet(key) : null;
+    const cached = this.store.remote ? await kvGet(key) : null;
     if (cached) return cached;
     const file = await this.store.read(`trips/${dir}/${attachment.path}`);
     if (!file) throw new Error(`"${attachment.fileName}" is missing from the trip's attachments folder`);
-    if (this.store.kind === 'dropbox') await kvSet(key, file.blob).catch(() => {});
+    if (this.store.remote) await kvSet(key, file.blob).catch(() => {});
     return file.blob;
   }
 

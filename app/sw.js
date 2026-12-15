@@ -1,10 +1,10 @@
 // Lets the app open with no signal: the app's own files come from the network when it answers,
-// else from this cache. Trips are not handled here (see repo.js), and neither is Dropbox traffic.
+// else from this cache. Trips are not handled here (see repo.js), and neither is traffic to Dropbox or the server's /api/.
 
-const CACHE = 'trip-planner';
+const CACHE = 'trip-planner'; // the app's first name, kept so no old cache stays behind
 const FILES = [
   './', 'app.js', 'config.js', 'dom.js', 'errors.js', 'export.js', 'icon.svg', 'kv.js', 'manifest.webmanifest', 'model.js',
-  'repo.js', 'sample.js', 'store-dropbox.js', 'store-folder.js', 'style.css', 'zip.js',
+  'repo.js', 'sample.js', 'store-dropbox.js', 'store-folder.js', 'store-server.js', 'style.css', 'zip.js',
 ];
 
 self.addEventListener('install', (e) => {
@@ -14,7 +14,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/tests')) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || /\/(tests|api\/)/.test(url.pathname)) return;
   e.respondWith(answer(e.request));
 });
 
@@ -30,5 +30,6 @@ async function answer(request) {
   if (!cached) return fresh;
   // A weak signal can hang for a long time: after 4 seconds use the copy.
   const slow = new Promise((resolve) => { setTimeout(() => resolve(cached), 4000); });
-  return Promise.race([fresh.catch(() => cached), slow]);
+  // Tailscale answers with an error page when the server behind it is down: use the copy then too.
+  return Promise.race([fresh.then((res) => (res.status >= 500 ? cached : res), () => cached), slow]);
 }

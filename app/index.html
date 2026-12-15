@@ -6,19 +6,19 @@
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Trip planner</title>
+  <title>Odisea</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="bar">
-    <a class="brand" href="#/">Trips</a>
+    <a class="brand" href="#/">Odisea</a>
     <nav id="crumbs" aria-label="Current trip"></nav>
     <span class="spacer"></span>
     <button id="status" class="status" type="button" hidden></button>
   </header>
-  <main id="main"></main>
+  <main id="main"><p class="muted">Loading…</p></main>
   <div id="toasts"></div>
   <script type="module" src="app.js"></script>
 </body>

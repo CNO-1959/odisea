@@ -10,6 +10,7 @@ import { TripRepo } from './repo.js';
 import { sampleTrip } from './sample.js';
 import { finishSignIn, startSignIn, DropboxStore } from './store-dropbox.js';
 import { FolderStore } from './store-folder.js';
+import { serverInfo, ServerStore } from './store-server.js';
 import { makeZip } from './zip.js';
 
 const main = document.getElementById('main');
@@ -19,7 +20,7 @@ const DEMO = new URLSearchParams(location.search).has('demo');
 const canPickFolder = 'showDirectoryPicker' in window;
 
 let repo = null;
-let conn = null; // { kind: 'folder', handle, space } | { kind: 'dropbox', refreshToken, space } | { kind: 'demo', space }
+let conn = null; // { kind: 'folder', handle, space } | { kind: 'dropbox', refreshToken, space } | { kind: 'server', space } | { kind: 'demo', space }
 let lastSync = 0;
 let dragging = false;
 
@@ -89,6 +90,16 @@ async function start() {
     const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('demo', { create: true });
     await openRepo(new FolderStore(root), { kind: 'demo', space: 'demo' });
     if (repo.state === 'ok' && !repo.trips().length) await addSample();
+    return;
+  }
+  // Server mode: the server that delivers this page also holds the trips. When it cannot be
+  // reached, the details remembered from last time open this device's copy.
+  const answer = await serverInfo();
+  if (answer) await kvSet('server', answer);
+  if (answer === null) await kvDel('server');
+  const server = answer === undefined ? await kvGet('server') : answer;
+  if (server) {
+    await openRepo(new ServerStore(server), { kind: 'server', space: `server-${server.id}` });
     return;
   }
   if (DROPBOX_APP_KEY) {
@@ -168,7 +179,7 @@ function render() {
   const printing = Boolean(trip) && page === 'print';
   document.body.classList.toggle('printing', printing);
   // While printing, the title is the file name the browser suggests for the PDF.
-  document.title = trip ? (printing ? M.safeFileName(`${trip.name} ${M.dateRange(trip.startDate, trip.endDate)}`) : trip.name) : 'Trip planner';
+  document.title = trip ? (printing ? M.safeFileName(`${trip.name} ${M.dateRange(trip.startDate, trip.endDate)}`) : trip.name) : 'Odisea';
 
   let view;
   if (!repo) view = startScreen();
@@ -197,7 +208,7 @@ function onRepoChange() {
 function renderStatus() {
   statusButton.hidden = !repo;
   if (!repo) return;
-  const where = conn.kind === 'demo' ? 'Demo, only in this browser' : conn.kind === 'folder' ? `Saved in ${repo.store.label}` : 'Saved in Dropbox';
+  const where = { demo: 'Demo, only in this browser', folder: `Saved in ${repo.store.label}`, server: `Saved on ${repo.store.label}`, dropbox: 'Saved in Dropbox' }[conn.kind];
   const waiting = repo.hasUnsaved();
   const text = {
     loading: 'Loading…', saving: 'Saving…', ok: where,
@@ -209,13 +220,15 @@ function renderStatus() {
 }
 
 const showStorage = act(async () => {
-  const about = conn.kind === 'demo'
-    ? 'This is a demo trip. It is kept only in this browser and is not saved to Dropbox.'
-    : conn.kind === 'folder'
-      ? `Trips are saved as files in the folder "${repo.store.label}". The Dropbox app uploads them if the folder is inside your Dropbox.`
-      : 'Trips are saved as files in your Dropbox, in the app’s own folder.';
+  const about = {
+    demo: 'This is a demo trip. It is kept only in this browser and is not saved to Dropbox.',
+    folder: `Trips are saved as files in the folder "${repo.store.label}". The Dropbox app uploads them if the folder is inside your Dropbox.`,
+    server: `Trips are saved as files on ${repo.store.label}, in the folder "${repo.store.folder}". This device keeps a copy for when ${repo.store.label} cannot be reached.`,
+    dropbox: 'Trips are saved as files in your Dropbox, in the app’s own folder.',
+  }[conn.kind];
   const pick = await choose('Storage', [about, repo.message && h('p', { class: 'form-error' }, repo.message)].filter(Boolean), [
-    ...(conn.kind === 'demo' ? [{ value: 'reset', label: 'Reset demo' }, { value: 'leave', label: 'Leave demo' }] : [{ value: 'disconnect', label: 'Disconnect' }]),
+    ...(conn.kind === 'demo' ? [{ value: 'reset', label: 'Reset demo' }, { value: 'leave', label: 'Leave demo' }] : []),
+    ...(conn.kind === 'folder' || conn.kind === 'dropbox' ? [{ value: 'disconnect', label: 'Disconnect' }] : []),
     repo.state === 'auth' ? { value: 'reconnect', label: 'Reconnect', class: '' } : { value: 'sync', label: 'Check for changes', class: '' },
   ]);
   if (pick === 'sync') await sync();
@@ -230,7 +243,7 @@ const showStorage = act(async () => {
 function startScreen() {
   const waiting = conn?.kind === 'folder';
   return h('section', { class: 'start' },
-    h('h1', {}, 'Trip planner'),
+    h('h1', {}, 'Odisea'),
     waiting
       ? [h('p', {}, `The browser asks once more before the app may use the folder "${conn.handle.name}".`), h('button', { onclick: reconnect }, 'Open my trips')]
       : h('p', {}, 'Plan each trip day by day. Every trip is saved as plain files in a folder you choose.'),

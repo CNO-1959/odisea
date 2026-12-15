@@ -1,5 +1,6 @@
 // Browser tests: open /tests.html. They use a scratch area of browser storage and a fake Dropbox,
-// never a real folder or account.
+// never a real folder or account. The server is tested too, but only when it was started on a
+// scratch folder with --test (its own tests are in test_serve.py).
 
 import * as M from './model.js';
 import { ConflictError, OfflineError, AuthError } from './errors.js';
@@ -10,6 +11,7 @@ import { TripRepo } from './repo.js';
 import { sampleTrip } from './sample.js';
 import { DropboxStore, headerJson } from './store-dropbox.js';
 import { FolderStore } from './store-folder.js';
+import { serverInfo, ServerStore } from './store-server.js';
 import { crc32, makeZip } from './zip.js';
 
 const tests = [];
@@ -289,6 +291,7 @@ test('dropbox: offline and expired sign-in are told apart', async () => {
 
 // ---------- repository: two devices on one storage ----------
 
+const server = await serverInfo();
 let spaces = 0;
 async function device(store, answer = () => { throw new Error('Unexpected conflict question'); }) {
   const repo = new TripRepo(store, `test-${spaces++}`, async (...a) => answer(...a));
@@ -301,6 +304,11 @@ const rename = (repo, dir, name) => repo.edit(dir, (t) => { t.name = name; });
 for (const [kind, makePair] of [
   ['folder', async () => { const s = await folderStore(); return [s, s]; }],
   ['dropbox', async () => { const b = fakeDropbox(); return [b.store(), b.store()]; }],
+  ...(server?.test ? [['server', async () => {
+    const s = new ServerStore(server);
+    for (const { dir } of await s.listTrips()) await s.trash(`trips/${dir}`, dir);
+    return [s, new ServerStore(server)];
+  }]] : []),
 ]) {
   test(`${kind}: a trip and its files travel between devices`, async () => {
     const [s1, s2] = await makePair();

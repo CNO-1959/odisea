@@ -1,6 +1,6 @@
 {
-  "name": "Trip planner",
-  "short_name": "Trips",
+  "name": "Odisea",
+  "short_name": "Odisea",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f5f6f4",
