@@ -33,6 +33,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const parts = (date) => date.split('-').map(Number);
 export const weekdayIndex = (date) => (new Date(toMs(date)).getUTCDay() + 6) % 7; // Monday = 0
+export const isSunday = (date) => weekdayIndex(date) === 6;
 export const monthName = (month) => { const [y, m] = parts(month); return `${MONTHS[m - 1]} ${y}`; };
 
 /** "3 May" */
@@ -60,10 +61,9 @@ export function monthGrid(month) {
   return weeks;
 }
 
-export function addMonths(month, n) {
-  const [y, m] = parts(month);
-  const i = y * 12 + (m - 1) + n;
-  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+/** The "YYYY-MM" months a trip touches, first to last. */
+export function tripMonths(trip) {
+  return [...new Set(tripDays(trip).map((d) => d.date.slice(0, 7)))];
 }
 
 // ---------- records ----------

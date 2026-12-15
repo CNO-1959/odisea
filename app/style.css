@@ -1,13 +1,13 @@
 :root {
   --bg: #f5f6f4; --fg: #1c211f; --muted: #626b67; --card: #ffffff;
   --border: #d9ddd9; --accent: #0f6b5c; --on-accent: #ffffff; --warn: #8f5200; --bad: #b3261e;
-  --day: #dcefe9; --night: #35508f; --on-night: #ffffff;
+  --day: #dcefe9; --night: #35508f; --on-night: #ffffff; --sunday: #c11f1f;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #151817; --fg: #e6eae7; --muted: #98a29d; --card: #1e2321;
     --border: #363d3a; --accent: #6fcdb9; --on-accent: #10201c; --warn: #e3a64c; --bad: #ff8a80;
-    --day: #21443c; --night: #a9bdf0; --on-night: #16203c;
+    --day: #21443c; --night: #a9bdf0; --on-night: #16203c; --sunday: #ff8a80;
   }
 }
 * { box-sizing: border-box; }
@@ -21,6 +21,7 @@ a { color: var(--accent); }
 p { overflow-wrap: anywhere; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .muted { color: var(--muted); }
+.sunday, .calendar th.sunday { color: var(--sunday); }
 .spacer { flex: 1; }
 .grow { flex: 1; min-width: 0; }
 
@@ -132,6 +133,7 @@ input[type="file"] { max-width: 100%; font: inherit; font-size: 0.9rem; }
 /* Print preview: always dark text on white, whatever the theme. */
 .print-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; max-width: 800px; margin: 0 auto 16px; }
 .print-trip { max-width: 800px; margin: 0 auto; background: #fff; color: #1a1a1a; padding: 40px 48px; border-radius: 4px; border: 1px solid var(--border); font-size: 11pt; line-height: 1.45; }
+.print-trip .sunday { color: #c11f1f; }
 .print-trip h1 { font-size: 22pt; }
 .print-trip h2 { font-size: 14pt; margin: 22pt 0 6pt; }
 .print-trip a { color: inherit; overflow-wrap: anywhere; }

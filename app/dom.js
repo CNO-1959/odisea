@@ -1,6 +1,8 @@
 // Small DOM helpers: element builder, dialogs, toasts, downloads. Text is always set as text,
 // never as HTML, so nothing in a trip file can run in the page.
 
+import { addDays, dayDate, isDate, isSunday } from './model.js';
+
 /** h('a', { href, class, onclick }, children…). null, false and '' children are skipped. */
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -21,6 +23,9 @@ export function lines(text) {
     ...line.split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])/i).map((part, j) => (j % 2 ? h('a', { href: part, target: '_blank', rel: 'noopener noreferrer' }, part) : part)),
   ]);
 }
+
+/** "Sun 9 May", in red for a Sunday. */
+export const dateText = (date) => h('span', { class: isSunday(date) ? 'sunday' : '' }, dayDate(date));
 
 export function toast(message, kind = 'info') {
   const el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status' }, message);
@@ -65,8 +70,9 @@ export const confirmDelete = async (title, body, label = 'Delete') => (await cho
 ])) === 'yes';
 
 /**
- * An edit panel. fields: [{ name, label, type, options, half, hint }] with type text (default),
+ * An edit panel. fields: [{ name, label, type, options, half, dayAfter }] with type text (default),
  * date, time, url, tel, textarea, select or files. check(values) returns an error text or null.
+ * dayAfter names another date field: this one is set to the day after it until the user picks a date here.
  * Resolves to the values, to 'delete' (only with deleteLabel), or to null when cancelled.
  * A files field gives values.newFiles (File[]) and values.removedFiles (attachment ids).
  */
@@ -97,11 +103,23 @@ export function formDialog({ title, fields, values = {}, check = () => null, sav
       const id = `f-${f.name}`;
       let input;
       if (f.type === 'textarea') input = h('textarea', { id, rows: 4 });
-      else if (f.type === 'select') input = h('select', { id }, f.options.map((o) => h('option', { value: o.value }, o.label)));
+      else if (f.type === 'select') input = h('select', { id }, f.options.map((o) => h('option', { value: o.value, class: o.class }, o.label)));
       else input = h('input', { id, type: f.type === 'url' ? 'text' : f.type ?? 'text', inputmode: f.type === 'url' ? 'url' : f.inputmode, placeholder: f.placeholder, autocomplete: 'off' });
       input.value = values[f.name] ?? '';
       inputs[f.name] = input;
       return h('div', { class: f.half ? 'field half' : 'field' }, h('label', { for: id }, f.label), input);
+    };
+
+    const followDate = (f) => {
+      const first = inputs[f.dayAfter];
+      const last = inputs[f.name];
+      let automatic = !last.value;
+      last.addEventListener('input', () => { automatic = !last.value; });
+      first.addEventListener('input', () => {
+        if (!isDate(first.value) || !(automatic || last.value < first.value)) return;
+        last.value = addDays(first.value, 1);
+        automatic = true;
+      });
     };
 
     const error = h('p', { class: 'form-error', role: 'alert' });
@@ -121,6 +139,7 @@ export function formDialog({ title, fields, values = {}, check = () => null, sav
       h('span', { class: 'spacer' }),
       h('button', { type: 'button', class: 'secondary', onclick: () => close(null) }, 'Cancel'),
       h('button', { type: 'submit' }, saveLabel)));
+    fields.filter((f) => f.dayAfter).forEach(followDate);
     return [h('h2', {}, title), form];
   }, { wide: true });
 }

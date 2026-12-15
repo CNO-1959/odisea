@@ -5,7 +5,7 @@ import * as M from './model.js';
 import { ConflictError, OfflineError, AuthError } from './errors.js';
 import { itinerary, toMarkdown, toPrintView } from './export.js';
 import { kvClear } from './kv.js';
-import { lines } from './dom.js';
+import { formDialog, lines } from './dom.js';
 import { TripRepo } from './repo.js';
 import { sampleTrip } from './sample.js';
 import { DropboxStore, headerJson } from './store-dropbox.js';
@@ -46,7 +46,40 @@ test('calendar: grid covers the whole month from Monday', () => {
   const g = M.monthGrid('2027-05'); // 1 May 2027 is a Saturday
   eq([g[0][0], g.at(-1)[6], g.length], ['2027-04-26', '2027-06-06', 6]);
   eq(M.monthGrid('2027-02').length, 4); // 1 Feb 2027 is a Monday, 28 days
-  eq([M.addMonths('2027-12', 1), M.addMonths('2027-01', -1)], ['2028-01', '2026-12']);
+});
+
+test('calendar: a trip extended past the end of a month or year shows every month', () => {
+  const t = M.newTrip({ name: 'T', startDate: '2027-05-28', endDate: '2027-05-31' });
+  eq(M.tripMonths(t), ['2027-05']);
+  t.endDate = '2027-06-02';
+  eq(M.tripMonths(t), ['2027-05', '2027-06']);
+  Object.assign(t, { startDate: '2027-12-31', endDate: '2028-02-01' });
+  eq(M.tripMonths(t), ['2027-12', '2028-01', '2028-02']);
+});
+
+test('new trip: the end date follows the start date until it is set by hand', async () => {
+  const fields = [{ name: 'a', label: 'a', type: 'date' }, { name: 'b', label: 'b', type: 'date', dayAfter: 'a' }];
+  const run = async (values, steps) => {
+    const done = formDialog({ title: 'x', fields, values });
+    const seen = steps.map(([name, value]) => {
+      const el = document.getElementById(`f-${name}`);
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return document.getElementById('f-b').value;
+    });
+    document.querySelector('dialog').close();
+    await done;
+    return seen;
+  };
+  eq(await run({}, [['a', '2027-05-31'], ['a', '2027-06-10'], ['b', '2027-06-15'], ['a', '2027-06-12'], ['a', '2027-06-20']]),
+    ['2027-06-01', '2027-06-11', '2027-06-15', '2027-06-15', '2027-06-21']);
+  eq(await run({ a: '2027-05-03', b: '2027-05-07' }, [['a', '2027-05-01']]), ['2027-05-07'], 'an existing end date stays');
+});
+
+test('Sundays are marked', () => {
+  eq(['2027-05-08', '2027-05-09', '2027-05-10'].map(M.isSunday), [false, true, false]);
+  const t = M.newTrip({ name: 'T', startDate: '2027-05-08', endDate: '2027-05-10' });
+  eq([...toPrintView(t).querySelectorAll('.sunday')].map((x) => x.textContent), ['Sun 9 May']);
 });
 
 test('trip: checks', () => {

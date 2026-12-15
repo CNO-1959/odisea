@@ -3,7 +3,7 @@
 import {
   activitiesOn, attachmentsOf, checkOutsOn, dateRange, dayDate, dayNote, safeUrl, shortDate, slug, sortedStays, staysOnNight, tripDays, unscheduled,
 } from './model.js';
-import { h, lines } from './dom.js';
+import { dateText, h, lines } from './dom.js';
 
 export function itinerary(trip) {
   const withFiles = (type) => (item) => ({ ...item, files: attachmentsOf(trip, type, item.id) });
@@ -17,6 +17,7 @@ export function itinerary(trip) {
     days: tripDays(trip).map(({ n, date }) => {
       const { title, notes } = dayNote(trip, date);
       return {
+        n, date, title,
         heading: `Day ${n}, ${dayDate(date)}${title ? `: ${title}` : ''}`,
         notes,
         files: attachmentsOf(trip, 'day', date),
@@ -120,10 +121,10 @@ export function toPrintView(trip) {
             h('td', {}, h('strong', {}, s.name),
               h('p', { class: 'p-meta' }, [s.address, s.phone].filter(Boolean).join(' · ')),
               link(s.url) && h('p', { class: 'p-meta' }, link(s.url)), notes(s.notes), files(s.files)),
-            h('td', {}, dayDate(s.checkIn)), h('td', {}, dayDate(s.checkOut)), h('td', {}, s.bookingRef))))),
+            h('td', {}, dateText(s.checkIn)), h('td', {}, dateText(s.checkOut)), h('td', {}, s.bookingRef))))),
       ]),
     it.days.map((d) => h('section', { class: 'p-day' },
-      h('h2', {}, d.heading),
+      h('h2', {}, `Day ${d.n}, `, dateText(d.date), d.title && `: ${d.title}`),
       d.checkOuts.map((s) => h('p', { class: 'p-stay' }, `Check out: ${s.name}`)),
       d.stays.map((s) => h('p', { class: 'p-stay' }, `Stay: ${s.name}`)),
       notes(d.notes),

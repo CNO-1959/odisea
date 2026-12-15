@@ -1,7 +1,7 @@
 // Screens and wiring. Addresses: #/ · #/trip/<folder> · #/trip/<folder>/day/<date|unscheduled> · #/trip/<folder>/print
 
 import { DROPBOX_APP_KEY } from './config.js';
-import { choose, confirmDelete, download, formDialog, h, lines, toast } from './dom.js';
+import { choose, confirmDelete, dateText, download, formDialog, h, lines, toast } from './dom.js';
 import { AuthError } from './errors.js';
 import { costText, exportName, timeText, toMarkdown, toPrintView } from './export.js';
 import { kvClear, kvDel, kvGet, kvSet } from './kv.js';
@@ -22,7 +22,6 @@ let repo = null;
 let conn = null; // { kind: 'folder', handle, space } | { kind: 'dropbox', refreshToken, space } | { kind: 'demo', space }
 let lastSync = 0;
 let dragging = false;
-let shownMonth = {}; // trip folder → month shown in its calendar
 
 /** Run a user action; failures become a message instead of a silent console error. */
 const act = (fn) => async (...args) => {
@@ -253,7 +252,7 @@ const tripFields = [
   { name: 'name', label: 'Name' },
   { name: 'destination', label: 'Destination' },
   { name: 'startDate', label: 'Start date', type: 'date', half: true },
-  { name: 'endDate', label: 'End date', type: 'date', half: true },
+  { name: 'endDate', label: 'End date', type: 'date', half: true, dayAfter: 'startDate' },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
 
@@ -388,7 +387,7 @@ async function editItem(dir, type, item, { title, fields, values, check, prepare
 const editActivity = act(async (dir, activity) => {
   const trip = repo.get(dir);
   const lastCurrency = trip.activities.findLast((a) => a.currency)?.currency ?? 'EUR';
-  const days = M.tripDays(trip).map(({ n, date }) => ({ value: date, label: `Day ${n}, ${M.dayDate(date)}` }));
+  const days = M.tripDays(trip).map(({ n, date }) => ({ value: date, label: `Day ${n}, ${M.dayDate(date)}`, class: M.isSunday(date) ? 'sunday' : '' }));
   const outside = activity.date && !M.inTrip(trip, activity.date);
   await editItem(dir, 'activity', activity, {
     title: activity.id ? 'Edit activity' : 'New activity',
@@ -419,7 +418,7 @@ const editStay = act(async (dir, stay) => {
     fields: [
       { name: 'name', label: 'Name' },
       { name: 'checkIn', label: 'Check-in', type: 'date', half: true },
-      { name: 'checkOut', label: 'Check-out', type: 'date', half: true },
+      { name: 'checkOut', label: 'Check-out', type: 'date', half: true, dayAfter: 'checkIn' },
       { name: 'address', label: 'Address' },
       { name: 'bookingRef', label: 'Booking reference', half: true },
       { name: 'phone', label: 'Phone', type: 'tel', half: true },
@@ -444,7 +443,6 @@ const editTrip = act(async (dir) => {
   if (!values) return;
   const before = M.unscheduled(repo.get(dir)).length;
   await repo.edit(dir, (t) => { Object.assign(t, values); });
-  delete shownMonth[dir];
   render();
   const moved = M.unscheduled(repo.get(dir)).length - before;
   if (moved > 0) toast(`${moved} ${moved === 1 ? 'activity is' : 'activities are'} outside the new dates and now under Unscheduled.`);
@@ -452,7 +450,7 @@ const editTrip = act(async (dir) => {
 
 const editDayNote = act(async (dir, date) => {
   const values = await formDialog({
-    title: M.dayDate(date), values: M.dayNote(repo.get(dir), date),
+    title: dateText(date), values: M.dayNote(repo.get(dir), date),
     fields: [{ name: 'title', label: 'Title' }, { name: 'notes', label: 'Notes', type: 'textarea' }],
   });
   if (!values) return;
@@ -462,15 +460,13 @@ const editDayNote = act(async (dir, date) => {
 
 // ---------- trip overview ----------
 
-function calendar(dir, trip) {
+/** One month of the trip. The overview shows every month the trip touches, so no trip day is ever hidden. */
+function calendar(dir, trip, month) {
   const today = M.today();
-  const first = trip.startDate.slice(0, 7);
-  const month = shownMonth[dir] ??= M.inTrip(trip, today) ? today.slice(0, 7) : first;
-  const move = (n) => () => { shownMonth[dir] = M.addMonths(month, n); render(); };
 
   const cell = (date) => {
     if (date.slice(0, 7) !== month) return h('td', { class: 'other' });
-    const number = h('span', { class: 'num' }, Number(date.slice(8)));
+    const number = h('span', { class: M.isSunday(date) ? 'num sunday' : 'num' }, Number(date.slice(8)));
     const classes = [date === today && 'today'];
     const stays = M.staysOnNight(trip, date);
     if (stays.length) classes.push('night');
@@ -487,12 +483,9 @@ function calendar(dir, trip) {
   };
 
   return h('section', { class: 'card calendar' },
-    h('div', { class: 'card-head' },
-      h('h2', {}, M.monthName(month)),
-      h('button', { class: 'small secondary', 'aria-label': 'Previous month', 'data-key': 'cal-prev', onclick: move(-1) }, '‹'),
-      h('button', { class: 'small secondary', 'aria-label': 'Next month', 'data-key': 'cal-next', onclick: move(1) }, '›')),
+    h('div', { class: 'card-head' }, h('h2', {}, M.monthName(month))),
     h('table', {},
-      h('thead', {}, h('tr', {}, M.WEEKDAYS.map((d) => h('th', { scope: 'col' }, d)))),
+      h('thead', {}, h('tr', {}, M.WEEKDAYS.map((d) => h('th', { scope: 'col', class: d === 'Sun' ? 'sunday' : '' }, d)))),
       h('tbody', {}, M.monthGrid(month).map((week) => h('tr', {}, week.map(cell))))));
 }
 
@@ -504,18 +497,18 @@ function dayList(dir, trip) {
         const activities = M.activitiesOn(trip, date);
         const summary = M.dayNote(trip, date).title || activities.map((a) => a.title).join(', ');
         return h('li', { class: date === M.today() ? 'today' : '' }, h('a', { href: href('trip', dir, 'day', date) },
-          h('strong', {}, `Day ${n}`), h('span', { class: 'when' }, M.dayDate(date)), h('span', { class: summary ? 'summary' : 'summary muted' }, summary || 'Nothing planned')));
+          h('strong', {}, `Day ${n}`), h('span', { class: 'when' }, dateText(date)), h('span', { class: summary ? 'summary' : 'summary muted' }, summary || 'Nothing planned')));
       }),
       h('li', {}, h('a', { href: href('trip', dir, 'day', 'unscheduled') }, h('strong', {}, 'Unscheduled'), h('span', { class: 'when' }), h('span', { class: 'summary muted' }, loose ? `${loose} ${loose === 1 ? 'activity' : 'activities'}` : 'Ideas without a day')))));
 }
 
-const stayText = (s) => `${M.dayDate(s.checkIn)} to ${M.dayDate(s.checkOut)}`;
+const stayDates = (s) => [dateText(s.checkIn), ' to ', dateText(s.checkOut)];
 
 function stayRow(dir, trip, s) {
   return h('li', { class: 'stay' },
     h('div', { class: 'grow' },
       h('button', { class: 'link title', 'data-key': s.id, onclick: () => editStay(dir, s) }, s.name),
-      h('p', { class: 'muted' }, stayText(s)),
+      h('p', { class: 'muted' }, stayDates(s)),
       s.address && h('p', {}, s.address),
       (s.bookingRef || s.phone) && h('p', {}, [s.bookingRef && `Booking ${s.bookingRef}`, s.phone].filter(Boolean).join(' · ')),
       M.safeUrl(s.url) && h('p', {}, h('a', { href: M.safeUrl(s.url), target: '_blank', rel: 'noopener noreferrer' }, 'Open link')),
@@ -547,7 +540,7 @@ function tripScreen(dir, trip) {
   const stays = M.sortedStays(trip);
   const exportButton = (kind, label) => h('button', { class: 'secondary', onclick: act(() => exporters[kind](dir, repo.get(dir))) }, label);
   return h('div', { class: 'overview' },
-    h('div', { class: 'col' }, calendar(dir, trip), dayList(dir, trip)),
+    h('div', { class: 'col' }, M.tripMonths(trip).map((month) => calendar(dir, trip, month)), dayList(dir, trip)),
     h('div', { class: 'col' },
       h('section', { class: 'card' },
         h('div', { class: 'card-head' }, h('h1', {}, trip.name), h('button', { class: 'small secondary', onclick: () => editTrip(dir) }, 'Edit')),
@@ -581,7 +574,7 @@ function dayScreen(dir, trip, arg) {
     h('span', { class: 'time' }, timeText(a)),
     h('div', { class: 'grow' },
       h('button', { class: 'link title', 'data-key': a.id, onclick: () => editActivity(dir, a) }, a.title),
-      a.date && !isDay && h('p', { class: 'muted' }, `Was on ${M.dayDate(a.date)}, outside the trip dates`),
+      a.date && !isDay && h('p', { class: 'muted' }, 'Was on ', dateText(a.date), ', outside the trip dates'),
       (a.place || a.cost) && h('p', { class: 'muted' }, [a.place, costText(a)].filter(Boolean).join(' · ')),
       M.safeUrl(a.url) && h('p', {}, h('a', { href: M.safeUrl(a.url), target: '_blank', rel: 'noopener noreferrer' }, 'Open link')),
       a.notes && h('p', { class: 'notes' }, lines(a.notes)),
@@ -593,7 +586,7 @@ function dayScreen(dir, trip, arg) {
   return h('div', { class: 'day' },
     h('div', { class: 'page-head' },
       h('div', {},
-        h('h1', {}, isDay ? `Day ${n}, ${M.dayDate(date)}` : 'Unscheduled'),
+        h('h1', {}, isDay ? [`Day ${n}, `, dateText(date)] : 'Unscheduled'),
         note.title && h('p', { class: 'day-title' }, note.title)),
       h('span', { class: 'spacer' }),
       isDay && [step(-1, '‹', 'Previous day'), step(1, '›', 'Next day')]),
