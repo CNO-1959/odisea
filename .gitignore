@@ -1,0 +1,24 @@
+# Trips, in case this folder is ever chosen as the storage folder
+/trips/
+/.trash/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Personal Claude Code settings (launch.json is shared)
+.claude/*
+!.claude/launch.json
+
+# Windows, macOS and editors
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.crswap

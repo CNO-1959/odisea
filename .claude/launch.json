@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "trips", "runtimeExecutable": "python", "runtimeArgs": ["serve.py", "8440"], "port": 8440 }
+  ]
+}
