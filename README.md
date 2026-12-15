@@ -95,6 +95,7 @@ For the phone, put the contents of `app/` on any static HTTPS host, such as GitH
 | `app/export.js`, `app/zip.js` | Markdown, print page, .zip |
 | `app/app.js`, `app/dom.js`, `app/style.css` | Screens |
 | `app/sw.js` | Opens the app with no signal. Add new files to its list |
+| `app/icon*`, `odisea.ico` | The icon: browser and phone, and for a Windows shortcut |
 | `serve.py`, `install_task.ps1` | The server, and the task that keeps it running |
 | `app/tests.html` | Tests: open http://localhost:8440/tests.html |
 | `test_serve.py` | Server tests: `python -m unittest test_serve.py` |

@@ -16,6 +16,8 @@ import { makeZip } from './zip.js';
 const main = document.getElementById('main');
 const crumbs = document.getElementById('crumbs');
 const statusButton = document.getElementById('status');
+const hero = document.getElementById('hero');
+const heroLine = document.getElementById('hero-line');
 const DEMO = new URLSearchParams(location.search).has('demo');
 const canPickFolder = 'showDirectoryPicker' in window;
 
@@ -190,6 +192,10 @@ function render() {
   else view = listScreen();
   crumbs.replaceChildren(...(trip ? [h('span', { class: 'sep' }, '›'), h('a', { href: href('trip', dir) }, trip.name)] : []));
   main.replaceChildren(...[view].flat());
+  const home = !repo || section !== 'trip';
+  document.body.classList.toggle('home', home);
+  hero.hidden = !home;
+  if (home) heroLine.replaceChildren(...nextTrip());
   renderStatus();
 
   if (location.hash !== shownRoute) window.scrollTo(0, 0);
@@ -243,10 +249,9 @@ const showStorage = act(async () => {
 function startScreen() {
   const waiting = conn?.kind === 'folder';
   return h('section', { class: 'start' },
-    h('h1', {}, 'Odisea'),
     waiting
       ? [h('p', {}, `The browser asks once more before the app may use the folder "${conn.handle.name}".`), h('button', { onclick: reconnect }, 'Open my trips')]
-      : h('p', {}, 'Plan each trip day by day. Every trip is saved as plain files in a folder you choose.'),
+      : h('p', {}, 'Every trip is saved as plain files in a folder you choose.'),
     canPickFolder && h('div', { class: 'choice' },
       h('button', { class: waiting ? 'secondary' : '', onclick: pickFolder }, waiting ? 'Choose another folder' : 'Choose a folder'),
       h('p', { class: 'muted' }, 'On this computer. Pick a folder inside your Dropbox to have it uploaded.')),
@@ -260,6 +265,18 @@ function startScreen() {
 const missingScreen = () => h('section', { class: 'empty' }, h('p', {}, repo.state === 'loading' ? 'Loading…' : 'This trip is not here. It may have been deleted.'), h('a', { href: '#/' }, 'All trips'));
 
 // ---------- trip list ----------
+
+/** The line under the name on the landing page: the trip under way, else the next one. */
+function nextTrip() {
+  const today = M.today();
+  const next = (repo?.trips() ?? []).filter(({ trip }) => trip.endDate >= today)
+    .sort((a, b) => a.trip.startDate.localeCompare(b.trip.startDate))[0];
+  if (!next) return ['Plan each trip day by day.'];
+  const { dir, trip } = next;
+  const days = M.daysBetween(today, trip.startDate);
+  const when = days > 1 ? `in ${days} days` : days === 1 ? 'tomorrow' : `day ${1 - days} of ${M.tripDays(trip).length}`;
+  return [h('a', { href: days > 0 ? href('trip', dir) : href('trip', dir, 'day', today) }, trip.name), ` ${when}`];
+}
 
 const tripFields = [
   { name: 'name', label: 'Name' },
@@ -305,7 +322,7 @@ function listScreen() {
   const picker = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => { if (picker.files[0]) importTrip(picker.files[0]); picker.value = ''; } });
 
   return [
-    h('div', { class: 'page-head' }, h('h1', {}, 'Trips'), h('span', { class: 'spacer' }),
+    h('div', { class: 'page-head' }, h('h2', {}, 'Trips'), h('span', { class: 'spacer' }),
       h('button', { class: 'secondary', onclick: () => picker.click() }, 'Import'), picker,
       h('button', { onclick: addTrip }, 'New trip')),
     repo.problems.length > 0 && h('div', { class: 'notice' }, h('strong', {}, 'Needs attention'), h('ul', {}, repo.problems.map((p) => h('li', {}, h('code', {}, p.where), ` ${p.reason}`)))),

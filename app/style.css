@@ -30,6 +30,27 @@ p { overflow-wrap: anywhere; }
 #crumbs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #crumbs a { color: var(--fg); text-decoration: none; }
 #crumbs .sep { color: var(--muted); margin-right: 8px; }
+
+/* Landing page: the name over the sea, one picture together with the bar above it. The same in dark mode. */
+.home .bar { background: #0f6b5c; border-color: transparent; }
+.home .brand { visibility: hidden; }
+.home button.status { background: var(--card); }
+.hero { position: relative; overflow: hidden; height: 340px; background: #0f6b5c; color: #f7efe0; }
+.hero-text { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 44px 20px 0; }
+.hero h1 img { display: block; width: min(46vw, 500px); height: auto; }
+.hero p { margin-top: 22px; font-size: 1.2rem; max-width: 46vw; }
+.hero a { color: inherit; font-weight: 600; text-underline-offset: 4px; }
+.hero :focus-visible { outline-color: currentColor; }
+.sea > * { position: absolute; }
+.ship { right: max(5vw, calc(50vw - 570px)); bottom: 22px; width: 300px; transform-origin: 50% 85%; animation: bob 7s ease-in-out infinite alternate; }
+.sun { right: calc(max(5vw, 50vw - 570px) - 14px); top: 4px; width: 132px; height: 132px; border-radius: 50%; background: #f2b544; }
+.wave { left: 0; right: -240px; height: 140px; background-repeat: repeat-x; }
+.wave.back { bottom: -42px; background-image: url(wave_back.svg); animation: drift 26s linear infinite reverse; }
+.wave.front { bottom: -72px; background-image: url(wave_front.svg); animation: drift 18s linear infinite; }
+@keyframes drift { to { transform: translateX(-240px); } }
+@keyframes bob { from { transform: rotate(-1.8deg); } to { transform: translateY(5px) rotate(1.8deg); } }
+@media (prefers-reduced-motion: reduce) { .sea > * { animation: none; } }
+
 main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 64px; }
 
 button, .button { font: inherit; display: inline-block; padding: 7px 15px; border-radius: 7px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; text-decoration: none; text-align: center; }
@@ -46,6 +67,7 @@ button.status:hover { border-color: var(--border); }
 button.status.offline { color: var(--warn); }
 button.status.auth, button.status.error { color: var(--bad); border-color: var(--bad); }
 
+.page-head h2 { font-size: 1.5rem; }
 .page-head { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
 .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -56,8 +78,7 @@ button.status.auth, button.status.error { color: var(--bad); border-color: var(-
 .badge { color: var(--warn); font-size: 0.85rem; }
 .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-.start { max-width: 34rem; margin: 8vh auto 0; }
-.start h1 { font-size: 2rem; margin-bottom: 12px; }
+.start { max-width: 34rem; margin: 0 auto; }
 .start > button, .start .choice { margin-top: 24px; }
 .start .choice p { margin-top: 4px; font-size: 0.92rem; }
 
@@ -154,7 +175,7 @@ input[type="file"] { max-width: 100%; font: inherit; font-size: 0.9rem; }
   @page { margin: 18mm 16mm; }
   :root { color-scheme: light; }
   body { background: #fff; color: #1a1a1a; }
-  .bar, .print-bar, #toasts, dialog { display: none !important; }
+  .bar, .hero, .print-bar, #toasts, dialog { display: none !important; }
   main { max-width: none; padding: 0; }
   .print-trip { max-width: none; padding: 0; border: 0; border-radius: 0; }
   .print-trip h2 { break-after: avoid; }
@@ -165,6 +186,12 @@ input[type="file"] { max-width: 100%; font: inherit; font-size: 0.9rem; }
 @media (max-width: 760px) {
   main { padding: 16px 12px 56px; }
   .bar { padding: 8px 12px; }
+  .hero { height: 350px; }
+  .hero-text { padding: 12px 12px 0; }
+  .hero h1 img { width: min(100%, 360px); }
+  .hero p { margin-top: 14px; font-size: 1.05rem; max-width: none; }
+  .ship { right: 50%; margin-right: -112px; bottom: 20px; width: 200px; }
+  .sun { right: 50%; margin-right: -136px; top: 132px; width: 92px; height: 92px; }
   .overview { grid-template-columns: minmax(0, 1fr); }
   .calendar { padding: 12px 8px; }
   .calendar table { border-spacing: 2px; }

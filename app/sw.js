@@ -3,8 +3,8 @@
 
 const CACHE = 'trip-planner'; // the app's first name, kept so no old cache stays behind
 const FILES = [
-  './', 'app.js', 'config.js', 'dom.js', 'errors.js', 'export.js', 'icon.svg', 'kv.js', 'manifest.webmanifest', 'model.js',
-  'repo.js', 'sample.js', 'store-dropbox.js', 'store-folder.js', 'store-server.js', 'style.css', 'zip.js',
+  './', 'app.js', 'config.js', 'dom.js', 'errors.js', 'export.js', 'icon.svg', 'icon_192.png', 'kv.js', 'manifest.webmanifest', 'model.js',
+  'repo.js', 'sample.js', 'store-dropbox.js', 'store-folder.js', 'store-server.js', 'style.css', 'ship.svg', 'wave_back.svg', 'wave_front.svg', 'wordmark.svg', 'zip.js',
 ];
 
 self.addEventListener('install', (e) => {

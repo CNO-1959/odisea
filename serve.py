@@ -276,6 +276,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 class Server(http.server.ThreadingHTTPServer):
     # On Windows, address reuse would let two programs share one port and answer at random.
     allow_reuse_address = sys.platform != "win32"
+    # A page load asks for some 15 files at once. With Python's default of 5 waiting connections,
+    # Tailscale is refused on the rest, answers 502 for them, and the app never starts.
+    request_queue_size = 128
 
 
 def make_server(port=8440, root=None, allow_hosts=(), test=False):
@@ -283,6 +286,18 @@ def make_server(port=8440, root=None, allow_hosts=(), test=False):
     handler = functools.partial(
         Handler, directory=str(Path(__file__).parent / "app"), store=TripStore(root) if root else None, hosts=hosts, test=test)
     return Server(("127.0.0.1", port), handler)
+
+
+def make_server_when_free(wait, *args):
+    """After a restart the old server may hold the port for a moment: keep trying for `wait` seconds."""
+    give_up = time.monotonic() + wait
+    while True:
+        try:
+            return make_server(*args)
+        except OSError:
+            if time.monotonic() >= give_up:
+                raise
+            time.sleep(0.5)
 
 
 def already_running(url):
@@ -313,7 +328,8 @@ def main():
     if args.root and not Path(args.root).is_dir():
         sys.exit(f"Folder not found: {args.root}")
     try:
-        httpd = make_server(args.port, args.root, args.allow_host, args.test)
+        # Only the unattended server (the scheduled task) waits; at a prompt, say at once what is wrong.
+        httpd = make_server_when_free(60 if args.log else 0, args.port, args.root, args.allow_host, args.test)
     except OSError as e:
         if args.open and already_running(url):
             webbrowser.open(url)

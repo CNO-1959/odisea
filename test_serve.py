@@ -1,6 +1,7 @@
 """Tests for serve.py:  python -m unittest test_serve.py   (uses a temporary folder only)"""
 import http.client
 import json
+import socket
 import tempfile
 import threading
 import unittest
@@ -112,6 +113,26 @@ class ServerTest(unittest.TestCase):
         self.start(None)
         self.assertEqual(self.call("GET", "/api/info")[0].status, 404)
         self.assertIn(b"<title>Odisea</title>", self.call("GET", "/")[1])
+
+    def test_many_connections_at_once_wait_their_turn(self):
+        # Tailscale gives up at the first refusal, so a page load must fit in the waiting line.
+        busy = serve.make_server(0)  # listens, but does not answer yet
+        waiting = []
+        try:
+            for _ in range(50):
+                waiting.append(socket.create_connection(busy.server_address, timeout=1))
+        finally:
+            for s in waiting:
+                s.close()
+            busy.server_close()
+
+    def test_a_restart_waits_for_the_old_server(self):
+        with self.assertRaises(OSError):
+            serve.make_server_when_free(0, self.port)
+        old = serve.make_server(0)
+        port = old.server_address[1]
+        threading.Timer(1, old.server_close).start()
+        serve.make_server_when_free(10, port).server_close()
 
 
 if __name__ == "__main__":
