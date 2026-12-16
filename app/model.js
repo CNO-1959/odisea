@@ -77,7 +77,7 @@ export function newTrip({ name, destination = '', startDate, endDate, notes = ''
   const stamp = now.toISOString();
   return {
     format: FORMAT, id: newId(), name, destination, startDate, endDate, notes,
-    createdAt: stamp, updatedAt: stamp, dayNotes: [], activities: [], stays: [], attachments: [],
+    createdAt: stamp, updatedAt: stamp, dayNotes: [], activities: [], flights: [], stays: [], attachments: [],
   };
 }
 
@@ -102,6 +102,17 @@ export function checkStay({ name, checkIn, checkOut, url }) {
   if (!String(name ?? '').trim()) return 'Give the stay a name.';
   if (!isDate(checkIn) || !isDate(checkOut)) return 'Enter the check-in and check-out dates.';
   if (checkOut <= checkIn) return 'Check-out must be after check-in.';
+  return checkUrl(url);
+}
+
+/** Dates and times are local to each airport, so an arrival can read earlier than its departure. */
+export function checkFlight({ from, to, departDate, departTime, arriveDate, arriveTime, url }) {
+  if (!String(from ?? '').trim() || !String(to ?? '').trim()) return 'Enter where the flight leaves from and where it goes.';
+  if (!isDate(departDate) || !isDate(arriveDate)) return 'Enter the departure and arrival dates.';
+  if ((departTime && !isTime(departTime)) || (arriveTime && !isTime(arriveTime))) return 'A time is not valid.';
+  // One day earlier is possible when flying east over the date line.
+  if (daysBetween(departDate, arriveDate) < -1) return 'The arrival is before the departure.';
+  if (daysBetween(departDate, arriveDate) > 3) return 'The arrival is more than three days after the departure.';
   return checkUrl(url);
 }
 
@@ -147,6 +158,11 @@ export function parseTrip(text) {
     str(s, 'name', 'address', 'checkIn', 'checkOut', 'bookingRef', 'url', 'phone', 'notes');
     if (!isDate(s.checkIn) || !isDate(s.checkOut)) throw new FormatError(`The stay "${s.name}" has no valid dates`);
   });
+  trip.flights = list('flights').map((f) => ({ ...f, id: String(f.id ?? newId()) }));
+  trip.flights.forEach((f) => {
+    str(f, 'from', 'to', 'departDate', 'departTime', 'arriveDate', 'arriveTime', 'airline', 'number', 'seat', 'bookingRef', 'url', 'notes');
+    if (!isDate(f.departDate) || !isDate(f.arriveDate)) throw new FormatError(`The flight from "${f.from}" to "${f.to}" has no valid dates`);
+  });
   trip.attachments = list('attachments').filter((a) => isAttachmentPath(a.path)).map((a) => ({ ...a, id: String(a.id ?? newId()) }));
   trip.attachments.forEach((a) => str(a, 'ownerType', 'ownerId', 'fileName', 'mimeType'));
   return trip;
@@ -175,6 +191,19 @@ export const unscheduled = (trip) => trip.activities.filter((a) => !inTrip(trip,
 export const sortedStays = (trip) => [...trip.stays].sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.checkOut.localeCompare(b.checkOut));
 export const staysOnNight = (trip, date) => sortedStays(trip).filter((s) => s.checkIn <= date && date < s.checkOut);
 export const checkOutsOn = (trip, date) => sortedStays(trip).filter((s) => s.checkOut === date);
+
+export const flightRoute = (f) => `${f.from} to ${f.to}`;
+export const flightCode = (f) => [f.airline, f.number].filter(Boolean).join(' ');
+const departs = (f) => `${f.departDate} ${f.departTime || '99'}`;
+export const sortedFlights = (trip) => [...trip.flights].sort((a, b) => departs(a).localeCompare(departs(b)));
+/** Flights that leave or land on a day, by the time they do so. */
+export const flightsOn = (trip, date) => {
+  const at = (f) => (f.departDate === date ? f.departTime : f.arriveTime) || '99';
+  return sortedFlights(trip).filter((f) => f.departDate === date || f.arriveDate === date).sort((a, b) => at(a).localeCompare(at(b)));
+};
+/** Flights in the air during the night after a day. */
+export const flightsOnNight = (trip, date) => sortedFlights(trip).filter((f) => f.departDate <= date && date < f.arriveDate);
+
 export const dayNote = (trip, date) => trip.dayNotes.find((d) => d.date === date) ?? { date, title: '', notes: '' };
 export const attachmentsOf = (trip, ownerType, ownerId) => trip.attachments.filter((a) => a.ownerType === ownerType && a.ownerId === ownerId);
 
@@ -219,12 +248,71 @@ export function sortDayByTime(trip, date) {
   renumber(activitiesOn(trip, date).sort((a, b) => (a.startTime || '99').localeCompare(b.startTime || '99')));
 }
 
+/**
+ * Put activities into a day (null = Unscheduled), keeping their times and their order. In a day that
+ * already has some, timed ones go in time order and an untimed one stays behind the one it followed.
+ */
+function placeGroup(trip, group, date) {
+  const day = activitiesOn(trip, date).filter((a) => !group.includes(a));
+  const wasEmpty = !day.length;
+  let previous = null;
+  for (const a of group) {
+    let at = day.length;
+    if (!wasEmpty && a.startTime) {
+      at = day.findIndex((x) => x.startTime > a.startTime);
+      if (at < 0) at = day.findLastIndex((x) => x.startTime) + 1;
+    } else if (!wasEmpty && previous) at = day.indexOf(previous) + 1;
+    day.splice(at, 0, a);
+    a.date = date;
+    previous = a;
+  }
+  renumber(day);
+}
+
+const pickActivities = (trip, ids) => {
+  const listed = [...new Set(trip.activities.map((a) => a.date))].flatMap((d) => activitiesOn(trip, d));
+  return listed.filter((a) => ids.includes(a.id));
+};
+
+export const moveActivities = (trip, ids, date) => placeGroup(trip, pickActivities(trip, ids), date);
+
+/** Copies have their own ids and no attachments. Returns the new ids. */
+export function copyActivities(trip, ids, date) {
+  const copies = pickActivities(trip, ids).map((a) => ({ ...a, id: newId(), date: undefined }));
+  trip.activities.push(...copies);
+  placeGroup(trip, copies, date);
+  return copies.map((a) => a.id);
+}
+
+export function swapNotes(trip, a, b) {
+  for (const d of trip.dayNotes) d.date = d.date === a ? b : d.date === b ? a : d.date;
+  trip.dayNotes.sort((x, y) => x.date.localeCompare(y.date));
+}
+
+/** Exchange the activities and the notes of two days. Flights, stays and the days' own files stay. */
+export function swapDays(trip, a, b) {
+  for (const x of trip.activities) x.date = x.date === a ? b : x.date === b ? a : x.date;
+  swapNotes(trip, a, b);
+}
+
+/** Where every activity is now, for undoing a move: it puts back days and order, and nothing else. */
+export const places = (trip) => new Map(trip.activities.map(({ id, date, order }) => [id, { date, order }]));
+export const restorePlaces = (trip, before) => trip.activities.forEach((a) => Object.assign(a, before.get(a.id)));
+
 export function putStay(trip, values) {
   const existing = trip.stays.find((s) => s.id === values.id);
   if (existing) return Object.assign(existing, values);
   const stay = { name: '', address: '', bookingRef: '', url: '', phone: '', notes: '', ...values, id: values.id ?? newId() };
   trip.stays.push(stay);
   return stay;
+}
+
+export function putFlight(trip, values) {
+  const existing = trip.flights.find((f) => f.id === values.id);
+  if (existing) return Object.assign(existing, values);
+  const flight = { from: '', to: '', departDate: '', departTime: '', arriveDate: '', arriveTime: '', airline: '', number: '', seat: '', bookingRef: '', url: '', notes: '', ...values, id: values.id ?? newId() };
+  trip.flights.push(flight);
+  return flight;
 }
 
 export function putDayNote(trip, date, { title, notes }) {
@@ -234,9 +322,9 @@ export function putDayNote(trip, date, { title, notes }) {
   trip.dayNotes = trip.dayNotes.filter((d) => d.title || d.notes).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Remove an activity or stay with its attachment records. Returns the attachment paths to trash. */
+/** Remove an activity, stay or flight with its attachment records. Returns the attachment paths to trash. */
 export function removeItem(trip, type, id) {
-  const key = type === 'activity' ? 'activities' : 'stays';
+  const key = { activity: 'activities', stay: 'stays', flight: 'flights' }[type];
   trip[key] = trip[key].filter((x) => x.id !== id);
   const gone = attachmentsOf(trip, type, id);
   trip.attachments = trip.attachments.filter((a) => !gone.includes(a));

@@ -85,6 +85,18 @@ For the phone, put the contents of `app/` on any static HTTPS host, such as GitH
 - If a trip was changed on another device in the meantime, the app asks which version to keep. The other one goes to `conflicts/`.
 - Only one person is expected to use the app.
 
+## Moving activities to another day
+
+- One activity: open it and pick another day.
+- Several: press "Select" on the day, tick them, then "Move to…" or "Copy to…". Copies do not get the attachments.
+- A whole day: "Swap with…" exchanges the activities and notes of two days. Flights, stays and the files attached to the day itself stay.
+
+"Undo" shows for 12 seconds after each of these.
+
+## Flights
+
+Add them with "Add flight" on the trip page or on a day, one for each leg. A flight shows on the day it leaves and the day it lands, in the calendar and in the exports. Times are local to each airport, so the app does not work out how long a flight takes.
+
 ## Code
 
 | File | Purpose |

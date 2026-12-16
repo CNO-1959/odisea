@@ -70,7 +70,7 @@ button.status.auth, button.status.error { color: var(--bad); border-color: var(-
 .page-head h2 { font-size: 1.5rem; }
 .page-head { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-.card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .card-head :is(h1, h2) { flex: 1; min-width: 0; }
 .notice { border: 1px solid var(--warn); border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; overflow-wrap: anywhere; }
 .empty { text-align: center; padding: 56px 16px; }
@@ -123,6 +123,17 @@ button.status.auth, button.status.error { color: var(--bad); border-color: var(-
 .day-title { color: var(--muted); font-size: 1.1rem; }
 .tonight { border-left: 4px solid var(--night); padding-left: 12px; }
 .activity .time { flex: 0 0 6.2rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.leg { display: flex; gap: 10px; }
+.leg .time { flex: 0 0 8.2rem; font-variant-numeric: tabular-nums; }
+.day-tools:not(:empty) { margin-top: 14px; }
+.pick { display: flex; gap: 12px; align-items: baseline; flex: 1; min-width: 0; cursor: pointer; overflow-wrap: anywhere; }
+.pick input { flex: none; width: 18px; height: 18px; margin: 0; align-self: center; accent-color: var(--accent); }
+.pick .time { flex: 0 0 5.8rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.select-bar { position: sticky; bottom: 0; margin: 12px -16px -16px; padding: 12px 16px; background: var(--card); border-top: 1px solid var(--border); border-radius: 0 0 10px 10px; }
+button:disabled { opacity: 0.45; cursor: default; }
+.pick-list { display: grid; gap: 6px; margin-bottom: 14px; }
+.pick-list button { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; color: var(--fg); text-align: left; }
+.pick-list .muted { font-size: 0.9rem; }
 .handle { flex: none; border: 0; background: none; color: var(--muted); padding: 0 6px; cursor: grab; touch-action: none; user-select: none; }
 .dragged { opacity: 0.6; outline: 2px solid var(--accent); border-radius: 6px; }
 
@@ -149,6 +160,8 @@ input[type="file"] { max-width: 100%; font: inherit; font-size: 0.9rem; }
 
 #toasts { position: fixed; inset: auto 12px 16px; display: grid; gap: 8px; justify-items: center; pointer-events: none; z-index: 10; }
 .toast { background: var(--fg); color: var(--bg); border-radius: 8px; padding: 9px 16px; max-width: 34rem; overflow-wrap: anywhere; }
+.toast:has(button) { display: flex; align-items: center; gap: 14px; }
+.toast button { flex: none; pointer-events: auto; margin: -2px -8px -2px 0; padding: 4px 12px; background: transparent; color: inherit; border-color: currentColor; font-weight: 600; }
 .toast.bad { background: var(--bad); color: var(--card); }
 
 /* Print preview: always dark text on white, whatever the theme. */
@@ -186,6 +199,7 @@ input[type="file"] { max-width: 100%; font: inherit; font-size: 0.9rem; }
 @media (max-width: 760px) {
   main { padding: 16px 12px 56px; }
   .bar { padding: 8px 12px; }
+  .select-bar button { padding: 9px 12px; }
   .hero { height: 350px; }
   .hero-text { padding: 12px 12px 0; }
   .hero h1 img { width: min(100%, 360px); }

@@ -1,7 +1,7 @@
 // Export: one walk through the trip in date order, then Markdown text or a printable page from it.
 
 import {
-  activitiesOn, attachmentsOf, checkOutsOn, dateRange, dayDate, dayNote, safeUrl, shortDate, slug, sortedStays, staysOnNight, tripDays, unscheduled,
+  activitiesOn, attachmentsOf, checkOutsOn, dateRange, dayDate, dayNote, flightCode, flightRoute, flightsOn, safeUrl, shortDate, slug, sortedFlights, sortedStays, staysOnNight, tripDays, unscheduled,
 } from './model.js';
 import { dateText, h, lines } from './dom.js';
 
@@ -13,6 +13,7 @@ export function itinerary(trip) {
     range: dateRange(trip.startDate, trip.endDate),
     notes: trip.notes,
     files: attachmentsOf(trip, 'trip', trip.id),
+    flights: sortedFlights(trip).map(withFiles('flight')),
     stays: sortedStays(trip).map(withFiles('stay')),
     days: tripDays(trip).map(({ n, date }) => {
       const { title, notes } = dayNote(trip, date);
@@ -21,6 +22,7 @@ export function itinerary(trip) {
         heading: `Day ${n}, ${dayDate(date)}${title ? `: ${title}` : ''}`,
         notes,
         files: attachmentsOf(trip, 'day', date),
+        flights: flightsOn(trip, date),
         checkOuts: checkOutsOn(trip, date),
         stays: staysOnNight(trip, date),
         activities: activitiesOn(trip, date).map(withFiles('activity')),
@@ -31,6 +33,13 @@ export function itinerary(trip) {
 }
 
 export const timeText = (a) => (a.startTime ? a.startTime + (a.endTime ? `-${a.endTime}` : '') : '');
+/** A flight as seen from one day: "departs Madrid 08:10, arrives Lisbon 08:35", with the date when it is another day. */
+export const flightText = (f, date) => {
+  const at = (day, time) => [day !== date && dayDate(day), time].filter(Boolean).join(' ');
+  return [['departs', f.from, at(f.departDate, f.departTime)], ['arrives', f.to, at(f.arriveDate, f.arriveTime)]]
+    .map((x) => x.filter(Boolean).join(' ')).join(', ');
+};
+const flightLine = (f, date) => `${['Flight', flightCode(f)].filter(Boolean).join(' ')}: ${flightText(f, date)}`;
 export const costText = (a) => (a.cost ? `${a.currency} ${a.cost}`.trim() : '');
 export const exportName = (trip) => slug(trip.name);
 
@@ -65,6 +74,21 @@ export function toMarkdown(trip, { linkFiles = false } = {}) {
   block(it.notes);
   block(fileLine(it.files));
 
+  if (it.flights.length) {
+    block('## Flights');
+    block(['| From | Departs | To | Arrives | Flight | Booking | Seat |', '| --- | --- | --- | --- | --- | --- | --- |',
+      ...it.flights.map((f) => `| ${[f.from, `${shortDate(f.departDate)} ${f.departTime}`, f.to, `${shortDate(f.arriveDate)} ${f.arriveTime}`, flightCode(f), f.bookingRef, f.seat].map(md).join(' | ')} |`)].join('\n'));
+    block('Times are local to each airport.');
+    for (const f of it.flights) {
+      const details = [safeUrl(f.url) && `Link: ${mdUrl(f.url)}`, fileLine(f.files)].filter(Boolean).map((l) => `- ${l}`);
+      if (details.length || f.notes.trim()) {
+        block(`### ${md(flightRoute(f))}, ${shortDate(f.departDate)}`);
+        block(details.join('\n'));
+        block(f.notes);
+      }
+    }
+  }
+
   if (it.stays.length) {
     block('## Stays');
     block(['| Name | Check-in | Check-out | Booking | Address |', '| --- | --- | --- | --- | --- |',
@@ -81,7 +105,7 @@ export function toMarkdown(trip, { linkFiles = false } = {}) {
 
   for (const d of it.days) {
     block(`## ${md(d.heading)}`);
-    block([...d.checkOuts.map((s) => `Check out: ${md(s.name)}`), ...d.stays.map((s) => `Stay: ${md(s.name)}`)].join('  \n'));
+    block([...d.flights.map((f) => md(flightLine(f, d.date))), ...d.checkOuts.map((s) => `Check out: ${md(s.name)}`), ...d.stays.map((s) => `Stay: ${md(s.name)}`)].join('  \n'));
     block(d.notes);
     block(d.activities.map(activity).join('\n'));
     block(fileLine(d.files));
@@ -113,6 +137,17 @@ export function toPrintView(trip) {
       h('h1', {}, it.name),
       h('p', { class: 'p-range' }, [it.range, it.destination].filter(Boolean).join(' · ')),
       notes(it.notes), files(it.files),
+      it.flights.length > 0 && [
+        h('h2', {}, 'Flights'),
+        h('table', {},
+          h('thead', {}, h('tr', {}, ['Flight', 'Departs', 'Arrives', 'Booking'].map((t) => h('th', {}, t)))),
+          h('tbody', {}, it.flights.map((f) => h('tr', {},
+            h('td', {}, h('strong', {}, flightRoute(f)),
+              h('p', { class: 'p-meta' }, [flightCode(f), f.seat && `Seat ${f.seat}`].filter(Boolean).join(' · ')),
+              link(f.url) && h('p', { class: 'p-meta' }, link(f.url)), notes(f.notes), files(f.files)),
+            h('td', {}, dateText(f.departDate), ` ${f.departTime}`), h('td', {}, dateText(f.arriveDate), ` ${f.arriveTime}`), h('td', {}, f.bookingRef))))),
+        h('p', { class: 'p-meta' }, 'Times are local to each airport.'),
+      ],
       it.stays.length > 0 && [
         h('h2', {}, 'Stays'),
         h('table', {},
@@ -125,6 +160,7 @@ export function toPrintView(trip) {
       ]),
     it.days.map((d) => h('section', { class: 'p-day' },
       h('h2', {}, `Day ${d.n}, `, dateText(d.date), d.title && `: ${d.title}`),
+      d.flights.map((f) => h('p', { class: 'p-stay' }, flightLine(f, d.date))),
       d.checkOuts.map((s) => h('p', { class: 'p-stay' }, `Check out: ${s.name}`)),
       d.stays.map((s) => h('p', { class: 'p-stay' }, `Stay: ${s.name}`)),
       notes(d.notes),

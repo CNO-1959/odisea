@@ -27,10 +27,12 @@ export function lines(text) {
 /** "Sun 9 May", in red for a Sunday. */
 export const dateText = (date) => h('span', { class: isSunday(date) ? 'sunday' : '' }, dayDate(date));
 
-export function toast(message, kind = 'info') {
-  const el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status' }, message);
+/** action: { label, run } adds a button, and more time to press it. */
+export function toast(message, kind = 'info', action = null) {
+  const el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status' }, message,
+    action && h('button', { type: 'button', onclick: () => { el.remove(); action.run(); } }, action.label));
   document.getElementById('toasts').append(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 9000 : 4000);
+  setTimeout(() => el.remove(), action ? 12000 : kind === 'bad' ? 9000 : 4000);
 }
 
 export function download(name, blob) {
@@ -65,14 +67,25 @@ export function choose(title, body, choices, options) {
   ].flat(), options);
 }
 
+/** A list to pick one from: [{ value, label, detail }]. Resolves to the value, or null when dismissed. */
+export function pickFrom(title, body, items) {
+  return openDialog((close) => [
+    h('h2', {}, title),
+    h('p', { class: 'muted' }, body),
+    h('ul', { class: 'pick-list' }, items.map((i) => h('li', {}, h('button', { type: 'button', class: 'secondary', onclick: () => close(i.value) }, h('strong', {}, i.label), h('span', { class: 'muted' }, i.detail))))),
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondary', onclick: () => close(null) }, 'Cancel')),
+  ]);
+}
+
 export const confirmDelete = async (title, body, label = 'Delete') => (await choose(title, body, [
   { value: 'no', label: 'Cancel' }, { value: 'yes', label, class: 'danger' },
 ])) === 'yes';
 
 /**
- * An edit panel. fields: [{ name, label, type, options, half, dayAfter }] with type text (default),
+ * An edit panel. fields: [{ name, label, type, options, half, dayAfter, sameDay }] with type text (default),
  * date, time, url, tel, textarea, select or files. check(values) returns an error text or null.
  * dayAfter names another date field: this one is set to the day after it until the user picks a date here.
+ * sameDay does the same with the day itself.
  * Resolves to the values, to 'delete' (only with deleteLabel), or to null when cancelled.
  * A files field gives values.newFiles (File[]) and values.removedFiles (attachment ids).
  */
@@ -111,13 +124,14 @@ export function formDialog({ title, fields, values = {}, check = () => null, sav
     };
 
     const followDate = (f) => {
-      const first = inputs[f.dayAfter];
+      const first = inputs[f.dayAfter ?? f.sameDay];
       const last = inputs[f.name];
-      let automatic = !last.value;
+      // Equal dates on a same-day field are the usual case, so they keep moving together.
+      let automatic = !last.value || Boolean(f.sameDay && last.value === first.value);
       last.addEventListener('input', () => { automatic = !last.value; });
       first.addEventListener('input', () => {
         if (!isDate(first.value) || !(automatic || last.value < first.value)) return;
-        last.value = addDays(first.value, 1);
+        last.value = addDays(first.value, f.dayAfter ? 1 : 0);
         automatic = true;
       });
     };
@@ -139,7 +153,7 @@ export function formDialog({ title, fields, values = {}, check = () => null, sav
       h('span', { class: 'spacer' }),
       h('button', { type: 'button', class: 'secondary', onclick: () => close(null) }, 'Cancel'),
       h('button', { type: 'submit' }, saveLabel)));
-    fields.filter((f) => f.dayAfter).forEach(followDate);
+    fields.filter((f) => f.dayAfter || f.sameDay).forEach(followDate);
     return [h('h2', {}, title), form];
   }, { wide: true });
 }

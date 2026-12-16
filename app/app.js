@@ -1,7 +1,7 @@
 // Screens and wiring. Addresses: #/ · #/trip/<folder> · #/trip/<folder>/day/<date|unscheduled> · #/trip/<folder>/print
 
 import { DROPBOX_APP_KEY } from './config.js';
-import { choose, confirmDelete, dateText, download, formDialog, h, lines, toast } from './dom.js';
+import { choose, confirmDelete, dateText, download, formDialog, h, lines, pickFrom, toast } from './dom.js';
 import { AuthError } from './errors.js';
 import { costText, exportName, timeText, toMarkdown, toPrintView } from './export.js';
 import { kvClear, kvDel, kvGet, kvSet } from './kv.js';
@@ -25,6 +25,7 @@ let repo = null;
 let conn = null; // { kind: 'folder', handle, space } | { kind: 'dropbox', refreshToken, space } | { kind: 'server', space } | { kind: 'demo', space }
 let lastSync = 0;
 let dragging = false;
+let selecting = null; // the ids ticked in a day's select mode, or null outside it
 
 /** Run a user action; failures become a message instead of a silent console error. */
 const act = (fn) => async (...args) => {
@@ -142,6 +143,7 @@ function differences(mine, theirs) {
     for (const y of other.values()) out.push(`Only in the other version: ${label(y)}`);
   };
   compare('activities', 'id', (a) => a.title);
+  compare('flights', 'id', (f) => `flight ${M.flightRoute(f)}`);
   compare('stays', 'id', (s) => s.name);
   compare('dayNotes', 'date', (d) => `notes for ${M.dayDate(d.date)}`);
   compare('attachments', 'id', (a) => a.fileName);
@@ -389,7 +391,7 @@ function filesPanel(dir, trip, ownerType, ownerId) {
 
 // ---------- edit panels ----------
 
-/** Shared by activities and stays: show the form, then save, delete, and store the files. */
+/** Shared by activities, flights and stays: show the form, then save, delete, and store the files. */
 async function editItem(dir, type, item, { title, fields, values, check, prepare, put, what }) {
   const isNew = !item.id;
   const existing = isNew ? [] : M.attachmentsOf(repo.get(dir), type, item.id);
@@ -416,6 +418,7 @@ async function editItem(dir, type, item, { title, fields, values, check, prepare
 
 const editActivity = act(async (dir, activity) => {
   const trip = repo.get(dir);
+  const before = M.places(trip);
   const lastCurrency = trip.activities.findLast((a) => a.currency)?.currency ?? 'EUR';
   const days = M.tripDays(trip).map(({ n, date }) => ({ value: date, label: `Day ${n}, ${M.dayDate(date)}`, class: M.isSunday(date) ? 'sunday' : '' }));
   const outside = activity.date && !M.inTrip(trip, activity.date);
@@ -438,6 +441,8 @@ const editActivity = act(async (dir, activity) => {
     check: M.checkActivity,
     put: M.putActivity,
   });
+  const now = repo.get(dir).activities.find((a) => a.id === activity.id);
+  if (now && now.date !== before.get(now.id)?.date) offerUndo(dir, `"${now.title}" moved to ${dayName(dir, now.date)}.`, (t) => M.restorePlaces(t, before));
 });
 
 const editStay = act(async (dir, stay) => {
@@ -460,6 +465,36 @@ const editStay = act(async (dir, stay) => {
     put: M.putStay,
   });
 });
+
+const editFlight = act(async (dir, flight) => {
+  await editItem(dir, 'flight', flight, {
+    title: flight.id ? 'Edit flight' : 'New flight',
+    what: flight.id && M.flightRoute(flight),
+    values: flight,
+    fields: [
+      { name: 'from', label: 'From', placeholder: 'City or airport', half: true },
+      { name: 'to', label: 'To', placeholder: 'City or airport', half: true },
+      { name: 'departDate', label: 'Departure date', type: 'date', half: true },
+      { name: 'departTime', label: 'Departure, local time', type: 'time', half: true },
+      { name: 'arriveDate', label: 'Arrival date', type: 'date', half: true, sameDay: 'departDate' },
+      { name: 'arriveTime', label: 'Arrival, local time', type: 'time', half: true },
+      { name: 'airline', label: 'Airline', half: true },
+      { name: 'number', label: 'Flight number', half: true },
+      { name: 'seat', label: 'Seat', half: true },
+      { name: 'bookingRef', label: 'Booking reference', half: true },
+      { name: 'url', label: 'Link', type: 'url' },
+      { name: 'notes', label: 'Notes', type: 'textarea' },
+    ],
+    prepare: (v) => ({ ...v, url: M.tidyUrl(v.url) }),
+    check: M.checkFlight,
+    put: M.putFlight,
+  });
+});
+
+/** The first flight is usually on the first day, and the next one the flight home. */
+function newFlight(trip, date = trip.flights.length ? trip.endDate : trip.startDate) {
+  return { departDate: date, arriveDate: date };
+}
 
 /** A new stay starts where the last one ends. */
 function newStay(trip, from) {
@@ -490,6 +525,8 @@ const editDayNote = act(async (dir, date) => {
 
 // ---------- trip overview ----------
 
+const PLANE = '\u2708\ufe0e'; // the plane sign as text, not as a coloured emoji
+
 /** One month of the trip. The overview shows every month the trip touches, so no trip day is ever hidden. */
 function calendar(dir, trip, month) {
   const today = M.today();
@@ -502,13 +539,18 @@ function calendar(dir, trip, month) {
     if (stays.length) classes.push('night');
     if (!M.inTrip(trip, date)) return h('td', { class: classes.filter(Boolean).join(' ') }, h('div', {}, number));
     const activities = M.activitiesOn(trip, date);
+    const flights = M.flightsOn(trip, date);
+    const items = [
+      ...flights.map((f) => `${PLANE} ${f.to}`),
+      ...activities.map((a) => a.title),
+    ];
     classes.push('trip-day');
-    const label = [M.dayDate(date), `${activities.length} activities`, ...stays.map((s) => `staying at ${s.name}`)].join(', ');
+    const label = [M.dayDate(date), ...flights.map((f) => `flight ${M.flightRoute(f)}`), `${activities.length} activities`, ...stays.map((s) => `staying at ${s.name}`)].join(', ');
     return h('td', { class: classes.filter(Boolean).join(' ') },
       h('a', { href: href('trip', dir, 'day', date), 'aria-label': label, 'data-key': `cal-${date}` }, number,
-        activities.slice(0, 2).map((a) => h('span', { class: 'item' }, a.title)),
-        activities.length > 2 && h('span', { class: 'item muted' }, `+${activities.length - 2} more`),
-        activities.length > 0 && h('span', { class: 'dot' }, activities.length),
+        items.slice(0, 2).map((text) => h('span', { class: 'item' }, text)),
+        items.length > 2 && h('span', { class: 'item muted' }, `+${items.length - 2} more`),
+        items.length > 0 && h('span', { class: 'dot' }, [flights.length > 0 && PLANE, activities.length > 0 && activities.length].filter(Boolean).join(' ')),
         stays.length > 0 && h('span', { class: 'night-bar' }, stays.some((s) => s.checkIn === date) || date.endsWith('-01') || M.weekdayIndex(date) === 0 ? stays.map((s) => s.name).join(', ') : '')));
   };
 
@@ -525,7 +567,10 @@ function dayList(dir, trip) {
     h('ol', { class: 'day-list' },
       M.tripDays(trip).map(({ n, date }) => {
         const activities = M.activitiesOn(trip, date);
-        const summary = M.dayNote(trip, date).title || activities.map((a) => a.title).join(', ');
+        const summary = [
+          ...M.flightsOn(trip, date).map((f) => (f.departDate === date ? `Flight to ${f.to}` : `Arrive in ${f.to}`)),
+          M.dayNote(trip, date).title || activities.map((a) => a.title).join(', '),
+        ].filter(Boolean).join(', ');
         return h('li', { class: date === M.today() ? 'today' : '' }, h('a', { href: href('trip', dir, 'day', date) },
           h('strong', {}, `Day ${n}`), h('span', { class: 'when' }, dateText(date)), h('span', { class: summary ? 'summary' : 'summary muted' }, summary || 'Nothing planned')));
       }),
@@ -544,6 +589,96 @@ function stayRow(dir, trip, s) {
       M.safeUrl(s.url) && h('p', {}, h('a', { href: M.safeUrl(s.url), target: '_blank', rel: 'noopener noreferrer' }, 'Open link')),
       s.notes && h('p', { class: 'notes' }, lines(s.notes)),
       fileLinks(dir, M.attachmentsOf(trip, 'stay', s.id))));
+}
+
+// ---------- moving activities between days ----------
+
+const dayName = (dir, date) => (date && M.inTrip(repo.get(dir), date) ? `Day ${M.daysBetween(repo.get(dir).startDate, date) + 1}, ${M.dayDate(date)}` : 'Unscheduled');
+const count = (n) => `${n} ${n === 1 ? 'activity' : 'activities'}`;
+
+function offerUndo(dir, message, undo) {
+  toast(message, 'info', { label: 'Undo', run: act(async () => {
+    await repo.edit(dir, undo);
+    render();
+    toast('Undone.');
+  }) });
+}
+
+/** Ask for one of the trip's days, showing what each already holds. Resolves to a date, 'unscheduled' or null. */
+function pickDay(dir, { title, body, except, unscheduled = false }) {
+  const trip = repo.get(dir);
+  const items = M.tripDays(trip).filter(({ date }) => date !== except).map(({ n, date }) => {
+    const there = M.activitiesOn(trip, date).length;
+    return { value: date, label: [`Day ${n}, `, dateText(date)], detail: [M.dayNote(trip, date).title, there ? count(there) : 'No activities'].filter(Boolean).join(', ') };
+  });
+  if (unscheduled) items.push({ value: 'unscheduled', label: 'Unscheduled', detail: 'Keep for later, without a day' });
+  return pickFrom(title, body, items);
+}
+
+const moveSelected = act(async (dir, from, copy) => {
+  const ids = [...selecting];
+  const to = await pickDay(dir, {
+    title: `${copy ? 'Copy' : 'Move'} ${count(ids.length)} to`, except: from, unscheduled: !copy && Boolean(from),
+    body: copy ? 'Times stay the same. Attachments stay with the original.' : 'Times, notes and attachments stay the same.',
+  });
+  if (!to) return;
+  const date = to === 'unscheduled' ? null : to;
+  const { before, created } = await repo.edit(dir, (t) => {
+    const places = M.places(t);
+    return { before: places, created: copy ? M.copyActivities(t, ids, date) : (M.moveActivities(t, ids, date), []) };
+  });
+  selecting = null;
+  render();
+  offerUndo(dir, `${count(ids.length)} ${copy ? 'copied' : 'moved'} to ${dayName(dir, date)}.`, (t) => {
+    created.forEach((id) => M.removeItem(t, 'activity', id));
+    M.restorePlaces(t, before);
+  });
+});
+
+const swapDay = act(async (dir, date) => {
+  const other = await pickDay(dir, { title: `Swap ${dayName(dir, date)} with`, except: date, body: 'The two days exchange their activities and notes. Flights, stays and files attached to the day itself stay where they are.' });
+  if (!other) return;
+  const before = await repo.edit(dir, (t) => { const places = M.places(t); M.swapDays(t, date, other); return places; });
+  render();
+  offerUndo(dir, `Swapped with ${dayName(dir, other)}.`, (t) => { M.restorePlaces(t, before); M.swapNotes(t, date, other); });
+});
+
+/** The activities of a day as a list to tick. The whole row is the target, which is easier on a phone. */
+function selectPanel(dir, date, activities) {
+  for (const id of selecting) if (!activities.some((a) => a.id === id)) selecting.delete(id); // removed on another device
+  const all = selecting.size === activities.length;
+  const none = !selecting.size;
+  const toggle = (id) => { if (!selecting.delete(id)) selecting.add(id); render(); };
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-head' }, h('h2', { 'aria-live': 'polite' }, none ? 'Select activities' : `${selecting.size} selected`),
+      h('button', { class: 'small secondary', 'data-key': 'select-all', onclick: () => { selecting = new Set(all ? [] : activities.map((a) => a.id)); render(); } }, all ? 'Select none' : 'Select all')),
+    h('ul', { class: 'rows' }, activities.map((a) => h('li', {}, h('label', { class: 'pick' },
+      h('input', { type: 'checkbox', checked: selecting.has(a.id), 'data-key': `pick-${a.id}`, onchange: () => toggle(a.id) }),
+      h('span', { class: 'time' }, timeText(a)),
+      h('span', { class: 'grow' }, h('strong', {}, a.title), a.place && h('span', { class: 'muted' }, ` · ${a.place}`)))))),
+    h('div', { class: 'actions select-bar' },
+      h('button', { disabled: none, onclick: () => moveSelected(dir, date, false) }, 'Move to…'),
+      h('button', { class: 'secondary', disabled: none, onclick: () => moveSelected(dir, date, true) }, 'Copy to…'),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'secondary', onclick: () => { selecting = null; render(); } }, 'Cancel')));
+}
+
+/** A flight as two lines, departure and arrival. On a day's page only the other day's date is shown. */
+function flightRow(dir, trip, f, day = null) {
+  const line = (what, place, date, time) => h('p', { class: 'leg' },
+    h('span', { class: 'time' }, date !== day && [dateText(date), ' '], time || (date === day && 'Time open')),
+    h('span', {}, h('span', { class: 'muted' }, `${what} `), place));
+  const outside = !day && !M.inTrip(trip, f.departDate) && !M.inTrip(trip, f.arriveDate);
+  return h('li', { class: 'flight' },
+    h('div', { class: 'grow' },
+      h('button', { class: 'link title', 'data-key': f.id, onclick: () => editFlight(dir, f) }, M.flightRoute(f)),
+      line('Departs', f.from, f.departDate, f.departTime),
+      line('Arrives', f.to, f.arriveDate, f.arriveTime),
+      (f.airline || f.number || f.seat || f.bookingRef) && h('p', { class: 'muted' }, [M.flightCode(f), f.seat && `Seat ${f.seat}`, f.bookingRef && `Booking ${f.bookingRef}`].filter(Boolean).join(' · ')),
+      outside && h('p', { class: 'muted' }, 'Outside the trip dates'),
+      M.safeUrl(f.url) && h('p', {}, h('a', { href: M.safeUrl(f.url), target: '_blank', rel: 'noopener noreferrer' }, 'Open link')),
+      f.notes && h('p', { class: 'notes' }, lines(f.notes)),
+      fileLinks(dir, M.attachmentsOf(trip, 'flight', f.id))));
 }
 
 const exporters = {
@@ -568,6 +703,7 @@ const exporters = {
 
 function tripScreen(dir, trip) {
   const stays = M.sortedStays(trip);
+  const flights = M.sortedFlights(trip);
   const exportButton = (kind, label) => h('button', { class: 'secondary', onclick: act(() => exporters[kind](dir, repo.get(dir))) }, label);
   return h('div', { class: 'overview' },
     h('div', { class: 'col' }, M.tripMonths(trip).map((month) => calendar(dir, trip, month)), dayList(dir, trip)),
@@ -576,6 +712,9 @@ function tripScreen(dir, trip) {
         h('div', { class: 'card-head' }, h('h1', {}, trip.name), h('button', { class: 'small secondary', onclick: () => editTrip(dir) }, 'Edit')),
         h('p', {}, M.dateRange(trip.startDate, trip.endDate), trip.destination && ` · ${trip.destination}`),
         trip.notes && h('p', { class: 'notes' }, lines(trip.notes))),
+      h('section', { class: 'card' },
+        h('div', { class: 'card-head' }, h('h2', {}, 'Flights'), h('button', { class: 'small secondary', onclick: () => editFlight(dir, newFlight(trip)) }, 'Add flight')),
+        flights.length ? h('ul', { class: 'rows' }, flights.map((f) => flightRow(dir, trip, f))) : h('p', { class: 'muted' }, 'No flights yet.')),
       h('section', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', {}, 'Stays'), h('button', { class: 'small secondary', onclick: () => editStay(dir, newStay(trip)) }, 'Add stay')),
         stays.length ? h('ul', { class: 'rows' }, stays.map((s) => stayRow(dir, trip, s))) : h('p', { class: 'muted' }, 'No accommodation yet.')),
@@ -592,6 +731,8 @@ function dayScreen(dir, trip, arg) {
   const isDay = M.inTrip(trip, arg);
   const date = isDay ? arg : null;
   const activities = isDay ? M.activitiesOn(trip, date) : M.unscheduled(trip);
+  const flights = isDay ? M.flightsOn(trip, date) : [];
+  const onBoard = isDay ? M.flightsOnNight(trip, date) : [];
   const note = M.dayNote(trip, date);
   const step = (n, label, name) => {
     const to = date && M.addDays(date, n);
@@ -623,12 +764,20 @@ function dayScreen(dir, trip, arg) {
     isDay && h('section', { class: 'tonight' },
       M.checkOutsOn(trip, date).map((s) => h('p', {}, h('span', { class: 'muted' }, 'Check out: '), s.name)),
       M.staysOnNight(trip, date).map((s) => h('p', {}, h('span', { class: 'muted' }, s.checkIn === date ? 'Check in: ' : 'Tonight: '), h('button', { class: 'link', onclick: () => editStay(dir, s) }, s.name), s.address && h('span', { class: 'muted' }, ` · ${s.address}`))),
-      !M.staysOnNight(trip, date).length && date < trip.endDate && h('p', { class: 'muted' }, 'No accommodation for this night. ', h('button', { class: 'link', onclick: () => editStay(dir, newStay(trip, date)) }, 'Add stay'))),
-    h('section', { class: 'card' },
+      onBoard.map((f) => h('p', {}, h('span', { class: 'muted' }, 'Tonight: '), `on the flight to ${f.to}`)),
+      !M.staysOnNight(trip, date).length && !onBoard.length && date < trip.endDate && h('p', { class: 'muted' }, 'No accommodation for this night. ', h('button', { class: 'link', onclick: () => editStay(dir, newStay(trip, date)) }, 'Add stay'))),
+    flights.length > 0 && h('section', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', {}, flights.length > 1 ? 'Flights' : 'Flight')),
+      h('ul', { class: 'rows' }, flights.map((f) => flightRow(dir, trip, f, date)))),
+    selecting && activities.length ? selectPanel(dir, date, activities) : h('section', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Activities'),
         isDay && !inOrder && h('button', { class: 'small secondary', onclick: act(async () => { await repo.edit(dir, (t) => M.sortDayByTime(t, date)); render(); }) }, 'Sort by time'),
+        isDay && h('button', { class: 'small secondary', onclick: () => editFlight(dir, newFlight(trip, date)) }, 'Add flight'),
         h('button', { class: 'small', onclick: add }, 'Add activity')),
-      activities.length ? list : h('p', { class: 'muted' }, isDay ? 'Nothing planned for this day yet.' : 'Keep ideas here until you know the day. Activities outside the trip dates show up here too.')),
+      activities.length ? list : h('p', { class: 'muted' }, isDay ? 'Nothing planned for this day yet.' : 'Keep ideas here until you know the day. Activities outside the trip dates show up here too.'),
+      h('div', { class: 'actions day-tools' },
+        activities.length > 0 && h('button', { class: 'small secondary', onclick: () => { selecting = new Set(); render(); } }, 'Select'),
+        isDay && trip.startDate < trip.endDate && h('button', { class: 'small secondary', onclick: () => swapDay(dir, date) }, 'Swap with…'))),
     isDay && h('section', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Notes'), h('button', { class: 'small secondary', onclick: () => editDayNote(dir, date) }, 'Edit')),
       note.notes ? h('p', { class: 'notes' }, lines(note.notes)) : h('p', { class: 'muted' }, 'A title and notes for the whole day.')),
@@ -693,7 +842,7 @@ function printScreen(dir, trip) {
 
 // ---------- events ----------
 
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { selecting = null; render(); });
 statusButton.addEventListener('click', () => (repo.state === 'auth' ? reconnect() : showStorage()));
 
 // Pick up changes from other devices when coming back to the page, and retry what is waiting.

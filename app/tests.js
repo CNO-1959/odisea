@@ -4,7 +4,7 @@
 
 import * as M from './model.js';
 import { ConflictError, OfflineError, AuthError } from './errors.js';
-import { itinerary, toMarkdown, toPrintView } from './export.js';
+import { flightText, itinerary, toMarkdown, toPrintView } from './export.js';
 import { kvClear } from './kv.js';
 import { formDialog, lines } from './dom.js';
 import { TripRepo } from './repo.js';
@@ -76,6 +76,8 @@ test('new trip: the end date follows the start date until it is set by hand', as
   eq(await run({}, [['a', '2027-05-31'], ['a', '2027-06-10'], ['b', '2027-06-15'], ['a', '2027-06-12'], ['a', '2027-06-20']]),
     ['2027-06-01', '2027-06-11', '2027-06-15', '2027-06-15', '2027-06-21']);
   eq(await run({ a: '2027-05-03', b: '2027-05-07' }, [['a', '2027-05-01']]), ['2027-05-07'], 'an existing end date stays');
+  fields[1] = { name: 'b', label: 'b', type: 'date', sameDay: 'a' };
+  eq(await run({ a: '2027-05-03', b: '2027-05-03' }, [['a', '2027-05-04'], ['b', '2027-05-05'], ['a', '2027-05-03']]), ['2027-05-04', '2027-05-05', '2027-05-05'], 'a flight lands the same day until set by hand');
 });
 
 test('Sundays are marked', () => {
@@ -120,12 +122,53 @@ test('activities: manual order stays through an edit, and sort by time restores 
   eq([titles(M.activitiesOn(t, '2027-05-03')), titles(M.activitiesOn(t, '2027-05-04'))], [['A', 'c'], ['b']]);
 });
 
+test('moving a group keeps times and order, and undo puts everything back', () => {
+  const t = M.newTrip({ name: 'T', startDate: '2027-05-03', endDate: '2027-05-06' });
+  const put = (date, title, startTime = '') => M.putActivity(t, { date, title, startTime }).id;
+  const [a, lunch, b] = [put('2027-05-03', 'a', '09:00'), put('2027-05-03', 'lunch'), put('2027-05-03', 'b', '15:00')];
+  M.reorderDay(t, '2027-05-03', [a, lunch, b]);
+  put('2027-05-04', 'x', '08:00'); put('2027-05-04', 'y', '16:00'); put('2027-05-04', 'z');
+  const on = (d) => titles(M.activitiesOn(t, d));
+  const start = M.serializeTrip(t);
+  const before = M.places(t);
+  M.moveActivities(t, [b, a, lunch], '2027-05-04');
+  eq([on('2027-05-03'), on('2027-05-04')], [[], ['x', 'a', 'lunch', 'b', 'y', 'z']], 'into a day with a plan');
+  M.restorePlaces(t, before);
+  eq(M.serializeTrip(t), start, 'undo');
+  M.reorderDay(t, '2027-05-03', [b, lunch, a]);
+  M.moveActivities(t, [a, lunch, b], '2027-05-05');
+  eq(on('2027-05-05'), ['b', 'lunch', 'a'], 'the order by hand stays in an empty day');
+  M.moveActivities(t, [lunch], null);
+  eq([on('2027-05-05'), titles(M.unscheduled(t))], [['b', 'a'], ['lunch']]);
+});
+
+test('copying leaves the original and its attachments alone', () => {
+  const t = sampleTrip();
+  const [first] = M.activitiesOn(t, '2027-05-03');
+  t.attachments.push({ id: '1', ownerType: 'activity', ownerId: first.id, path: 'attachments/1-a' });
+  const original = JSON.stringify(first);
+  const ids = M.copyActivities(t, M.activitiesOn(t, '2027-05-03').map((a) => a.id), '2027-05-06');
+  eq([titles(M.activitiesOn(t, '2027-05-03')), titles(M.activitiesOn(t, '2027-05-06'))], [['Arrive LIS, taxi to hotel', 'Walk in Alfama'], ['Arrive LIS, taxi to hotel', 'Walk in Alfama']]);
+  eq([JSON.stringify(first), M.attachmentsOf(t, 'activity', ids[0]).length, new Set(t.activities.map((a) => a.id)).size], [original, 0, t.activities.length]);
+});
+
+test('swapping two days exchanges activities and notes, and twice is no change', () => {
+  const t = sampleTrip();
+  const start = M.serializeTrip(t);
+  const [four, five] = ['2027-05-04', '2027-05-05'].map((d) => titles(M.activitiesOn(t, d)));
+  M.swapDays(t, '2027-05-04', '2027-05-05');
+  eq([titles(M.activitiesOn(t, '2027-05-04')), titles(M.activitiesOn(t, '2027-05-05'))], [five, four]);
+  eq([M.dayNote(t, '2027-05-04').title, M.dayNote(t, '2027-05-05').title, t.stays[0].checkOut], ['Sintra', '', '2027-05-05']);
+  M.swapDays(t, '2027-05-05', '2027-05-04');
+  eq(M.serializeTrip(t), start);
+});
+
 test('changing the dates moves activities to Unscheduled and back, losing none', () => {
   const t = sampleTrip();
   const before = t.activities.length;
   eq(M.unscheduled(t).length, 1);
   t.endDate = '2027-05-04';
-  eq(M.unscheduled(t).length, 4);
+  eq(M.unscheduled(t).length, 3);
   t.endDate = '2027-05-07';
   eq([M.unscheduled(t).length, t.activities.length], [1, before]);
 });
@@ -136,6 +179,38 @@ test('stays: shown on their nights, not on the check-out day', () => {
   eq(['2027-05-03', '2027-05-04', '2027-05-05', '2027-05-07'].map(on), [['Hotel Alfama'], ['Hotel Alfama'], ['Pensão Central'], []]);
   eq(M.checkOutsOn(t, '2027-05-05').map((s) => s.name), ['Hotel Alfama']);
   ok(M.checkStay({ name: 'x', checkIn: '2027-05-03', checkOut: '2027-05-03' }), 'zero nights refused');
+});
+
+test('flights: shown on the days they leave and land, in time order', () => {
+  const t = M.newTrip({ name: 'T', startDate: '2027-05-03', endDate: '2027-05-07' });
+  M.putFlight(t, { from: 'B', to: 'C', departDate: '2027-05-04', departTime: '09:00', arriveDate: '2027-05-04', arriveTime: '10:00' });
+  const long = M.putFlight(t, { from: 'A', to: 'B', departDate: '2027-05-03', departTime: '22:10', arriveDate: '2027-05-04', arriveTime: '07:30' });
+  const on = (d) => M.flightsOn(t, d).map(M.flightRoute);
+  eq(['2027-05-03', '2027-05-04', '2027-05-05'].map(on), [['A to B'], ['A to B', 'B to C'], []]);
+  eq(['2027-05-03', '2027-05-04'].map((d) => M.flightsOnNight(t, d).length), [1, 0]);
+  eq(['2027-05-03', '2027-05-04'].map((d) => flightText(long, d)),
+    ['departs A 22:10, arrives B Tue 4 May 07:30', 'departs A Mon 3 May 22:10, arrives B 07:30']);
+  t.attachments.push({ id: '1', ownerType: 'flight', ownerId: long.id, path: 'attachments/1-a' });
+  eq([M.removeItem(t, 'flight', long.id), t.flights.length, t.attachments.length], [['attachments/1-a'], 1, 0]);
+});
+
+test('flights: checks, and trips saved before flights existed', () => {
+  const f = { from: 'A', to: 'B', departDate: '2027-05-03', departTime: '', arriveDate: '2027-05-03', arriveTime: '' };
+  eq(M.checkFlight(f), null);
+  eq(M.checkFlight({ ...f, departTime: '10:00', arriveTime: '09:50' }), null, 'local times may run backwards');
+  eq(M.checkFlight({ ...f, arriveDate: '2027-05-02' }), null, 'over the date line');
+  ok(M.checkFlight({ ...f, to: ' ' }), 'no destination');
+  ok(M.checkFlight({ ...f, arriveDate: '2027-05-01' }), 'arrives two days early');
+  ok(M.checkFlight({ ...f, arriveDate: '' }), 'no arrival date');
+  const old = sampleTrip();
+  delete old.flights;
+  eq(M.parseTrip(M.serializeTrip(old)).flights, []);
+});
+
+test('flights: table in the Markdown and on the print page', () => {
+  const t = sampleTrip();
+  ok(toMarkdown(t).includes('| Madrid (MAD) | 3 May 08:40 | Lisbon (LIS) | 3 May 09:05 | Sample Air SA 101 | QWE123 | 12A |'), toMarkdown(t));
+  ok(toPrintView(t).textContent.includes('Flight Sample Air SA 102: departs Lisbon (LIS) 18:45, arrives Madrid (MAD) 21:05'), 'print day');
 });
 
 test('deleting an activity takes only its own attachments', () => {
@@ -173,7 +248,7 @@ test('Markdown: whole trip in day order', () => {
   const text = toMarkdown(t);
   ok(text.startsWith('# Lisbon, 3-7 May 2027\n\nDestination: Lisbon, Portugal\n'), text.slice(0, 80));
   ok(text.includes('| Hotel Alfama | 3 May | 5 May | ABC123 | Rua dos Remédios 1, Lisbon |'), 'stays table');
-  ok(text.includes('## Day 1, Mon 3 May\n\nStay: Hotel Alfama\n\n- 10:00 Arrive LIS, taxi to hotel\n  - Cost: EUR 20\n  - Attachments: flight (1).pdf\n- 15:00-17:00 Walk in Alfama\n'), text);
+  ok(text.includes('## Day 1, Mon 3 May\n\nFlight Sample Air SA 101: departs Madrid (MAD) 08:40, arrives Lisbon (LIS) 09:05  \nStay: Hotel Alfama\n\n- 10:00 Arrive LIS, taxi to hotel\n  - Cost: EUR 20\n  - Attachments: flight (1).pdf\n- 15:00-17:00 Walk in Alfama\n'), text);
   ok(text.includes('## Day 3, Wed 5 May: Sintra\n\nCheck out: Hotel Alfama  \nStay: Pensão Central\n\nWear good shoes.\n'), 'day title, check-out and notes');
   ok(text.includes('\n\n  Trains leave often.\n  Sit on the right.\n'), 'multi-line notes stay inside their activity');
   ok(text.trimEnd().endsWith('- Day trip to Cascais, if the weather is good'), 'unscheduled at the end');
